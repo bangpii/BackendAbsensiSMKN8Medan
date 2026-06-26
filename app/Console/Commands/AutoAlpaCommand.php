@@ -111,7 +111,7 @@ class AutoAlpaCommand extends Command
                 'waktu_id' => $waktu->id,
                 'tanggal'  => $today,
                 'status'   => 'alpa',
-                'keterangan' => 'Auto ALPA - Tidak absen masuk melewati batas waktu',
+                'keterangan' => 'Anda Tidak Absen Masuk!',
             ]);
 
             $count++;

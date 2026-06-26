@@ -13,7 +13,7 @@ class LiburController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data' => Libur::latest('tanggal')->get()
+            'data' => Libur::latest('tanggal_mulai')->get()
         ]);
     }
 
@@ -28,17 +28,26 @@ class LiburController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'tanggal' => 'required|date|unique:liburs,tanggal',
+            'tanggal_mulai' => 'required|date',
+            'tanggal_selesai' => 'required|date|after_or_equal:tanggal_mulai',
+
             'nama' => 'required|string|max:255',
             'keterangan' => 'nullable|string|max:255',
             'tipe' => 'required|in:nasional,sekolah,custom'
         ]);
 
         $libur = Libur::create([
-            'tanggal' => $request->tanggal,
+
+            // untuk kompatibilitas data lama
+            'tanggal' => $request->tanggal_mulai,
+
+            'tanggal_mulai' => $request->tanggal_mulai,
+            'tanggal_selesai' => $request->tanggal_selesai,
+
             'nama' => $request->nama,
             'keterangan' => $request->keterangan,
             'tipe' => $request->tipe,
+
             'is_active' => true,
         ]);
 
@@ -56,14 +65,21 @@ class LiburController extends Controller
         $libur = Libur::findOrFail($id);
 
         $request->validate([
-            'tanggal' => 'required|date|unique:liburs,tanggal,' . $id,
+            'tanggal_mulai' => 'required|date',
+            'tanggal_selesai' => 'required|date|after_or_equal:tanggal_mulai',
+
             'nama' => 'required|string|max:255',
             'keterangan' => 'nullable|string|max:255',
             'tipe' => 'required|in:nasional,sekolah,custom'
         ]);
 
         $libur->update([
-            'tanggal' => $request->tanggal,
+
+            'tanggal' => $request->tanggal_mulai,
+
+            'tanggal_mulai' => $request->tanggal_mulai,
+            'tanggal_selesai' => $request->tanggal_selesai,
+
             'nama' => $request->nama,
             'keterangan' => $request->keterangan,
             'tipe' => $request->tipe,

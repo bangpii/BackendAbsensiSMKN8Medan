@@ -304,36 +304,32 @@ class AbsensiController extends Controller
         }
 
         $absensi = Absensi::where('user_id', $user->id)
-            ->where('tanggal', $today)
-            ->first();
+        ->where('tanggal', $today)
+        ->first();
 
-        if (!$absensi || !$absensi->jam_masuk) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Anda belum melakukan absen masuk hari ini'
-            ], 400);
-        }
+    // 🔥 PERBAIKAN: TIDAK WAJIB absen masuk dulu.
+    // Cek "Anda belum melakukan absen masuk hari ini" DIHAPUS.
+    // Tetap divalidasi via JAM (isJamPulang) & LOKASI (isInsideArea, sudah dicek di atas).
+    if ($absensi && $absensi->jam_pulang) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Anda sudah absen pulang hari ini'
+        ], 400);
+    }
 
-        if ($absensi->jam_pulang) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Anda sudah absen pulang hari ini'
-            ], 400);
-        }
+    // Validasi waktu pulang dari database — TETAP, tidak diubah
+    if (!$waktu || !$waktu->isJamPulang($nowTime)) {
 
-        // Validasi waktu pulang dari database
-        if (!$waktu || !$waktu->isJamPulang($nowTime)) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Absen pulang hanya dapat dilakukan antara '
+                . $waktu->jam_pulang_mulai
+                . ' sampai '
+                . $waktu->batas_terlambat_pulang
+        ], 400);
+    }
 
-            return response()->json([
-                'success' => false,
-                'message' => 'Absen pulang hanya dapat dilakukan antara '
-                    . $waktu->jam_pulang_mulai
-                    . ' sampai '
-                    . $waktu->batas_terlambat_pulang
-            ], 400);
-        }
-
-        $tempPath = $request->temp_path;
+    $tempPath = $request->temp_path;
 
         if (!file_exists($tempPath)) {
             return response()->json(['message' => 'File foto tidak ditemukan'], 404);
@@ -353,11 +349,25 @@ class AbsensiController extends Controller
             ]);
 
             // Update data absensi
-            $absensi->update([
-                'jam_pulang' => $now->format('H:i:s'),
-                'lat_pulang' => $request->lat,
-                'lng_pulang' => $request->lng,
-            ]);
+            // 🔥 PERBAIKAN: updateOrCreate supaya tetap jalan walau
+            // record absensi hari ini BELUM ADA sama sekali
+            // (siswa belum pernah absen masuk).
+            $statusLama = $absensi?->status;
+
+            $absensi = Absensi::updateOrCreate(
+                ['user_id' => $user->id, 'tanggal' => $today],
+                [
+                    'siswa_id'   => $user->siswa?->id,
+                    'waktu_id'   => $waktu->id,
+                    'jam_pulang' => $now->format('H:i:s'),
+                    'lat_pulang' => $request->lat,
+                    'lng_pulang' => $request->lng,
+                    // kalau record baru (belum pernah absen masuk),
+                    // status diisi 'hadir' karena terbukti hadir
+                    // saat melakukan absen pulang
+                    'status'     => $statusLama ?? 'hadir',
+                ]
+            );
 
             // Simpan ke absensi_media_pulang
             AbsensiMediaPulang::create([
@@ -549,6 +559,9 @@ class AbsensiController extends Controller
     /**
      * ABSEN MASUK VIA SCAN BARCODE
      */
+    /**
+     * ABSEN MASUK VIA SCAN BARCODE
+     */
     public function scanBarcodeMasuk(Request $request)
     {
         $request->validate([
@@ -563,12 +576,27 @@ class AbsensiController extends Controller
         if (!$barcode) {
             return response()->json([
                 'success' => false,
-                'message' => 'Barcode tidak valid'
+                'message' => 'Barcode tidak valid atau tidak terdaftar di sistem ❌'
             ], 404);
         }
 
         $siswa = $barcode->siswa;
-        $user = $siswa->user;
+        $ownerUser = $siswa?->user;
+
+        // 🔥🔥🔥 VALIDASI KEPEMILIKAN BARCODE — INTI PERBAIKAN 🔥🔥🔥
+        // Barcode yang di-scan WAJIB milik akun yang sedang login.
+        // Tanpa ini, siapa pun bisa absen pakai barcode siswa lain
+        // (difoto / screenshot / dll) asal valid di DB.
+        $loggedInUser = Auth::user();
+
+        if (!$ownerUser || $ownerUser->id !== $loggedInUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Barcode ini bukan milik akun Anda. Absensi ditolak ❌'
+            ], 403);
+        }
+
+        $user = $loggedInUser; // dari sini tetap pakai $user seperti logika lama
 
         $today = now()->toDateString();
         $now = now();
@@ -712,12 +740,24 @@ class AbsensiController extends Controller
         if (!$barcode) {
             return response()->json([
                 'success' => false,
-                'message' => 'Barcode tidak valid'
+                'message' => 'Barcode tidak valid atau tidak terdaftar di sistem ❌'
             ], 404);
         }
 
         $siswa = $barcode->siswa;
-        $user = $siswa->user;
+        $ownerUser = $siswa?->user;
+
+        // 🔥🔥🔥 VALIDASI KEPEMILIKAN BARCODE — INTI PERBAIKAN 🔥🔥🔥
+        $loggedInUser = Auth::user();
+
+        if (!$ownerUser || $ownerUser->id !== $loggedInUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Barcode ini bukan milik akun Anda. Absensi ditolak ❌'
+            ], 403);
+        }
+
+        $user = $loggedInUser;
 
         $today = now()->toDateString();
         $now = now();
@@ -755,7 +795,6 @@ class AbsensiController extends Controller
         $waktu = $hari ? Waktu::byHari($hari) : null;
         $nowTime = now()->format('H:i:s');
 
-        // Cek area sekolah untuk pulang juga
         if (!$this->isInsideArea($request->lat, $request->lng)) {
             return response()->json([
                 'success' => false,
@@ -767,23 +806,17 @@ class AbsensiController extends Controller
             ->where('tanggal', $today)
             ->first();
 
-        if (!$absensi || !$absensi->jam_masuk) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Anda belum melakukan absen masuk hari ini'
-            ], 400);
-        }
-
-        if ($absensi->jam_pulang) {
+        // 🔥 PERBAIKAN: TIDAK WAJIB absen masuk dulu (samakan dgn kamera).
+        // Cek "Anda belum melakukan absen masuk hari ini" DIHAPUS.
+        if ($absensi && $absensi->jam_pulang) {
             return response()->json([
                 'success' => false,
                 'message' => 'Anda sudah absen pulang hari ini'
             ], 400);
         }
 
-        // Validasi waktu pulang dari database
+        // Validasi JAM pulang — TETAP, tidak diubah
         if (!$waktu || !$waktu->isJamPulang($nowTime)) {
-
             return response()->json([
                 'success' => false,
                 'message' => 'Absen pulang hanya dapat dilakukan antara '
@@ -793,13 +826,22 @@ class AbsensiController extends Controller
             ], 400);
         }
 
-        $absensi->update([
-            'jam_pulang' => $now->format('H:i:s'),
-            'lat_pulang' => $request->lat,
-            'lng_pulang' => $request->lng,
-        ]);
+        // 🔥 updateOrCreate supaya tetap jalan walau belum ada
+        // record absensi hari ini sama sekali (belum absen masuk)
+        $statusLama = $absensi?->status;
 
-        // Simpan ke absensi_media_pulang
+        $absensi = Absensi::updateOrCreate(
+            ['user_id' => $user->id, 'tanggal' => $today],
+            [
+                'siswa_id'   => $siswa->id,
+                'waktu_id'   => $waktu->id,
+                'jam_pulang' => $now->format('H:i:s'),
+                'lat_pulang' => $request->lat,
+                'lng_pulang' => $request->lng,
+                'status'     => $statusLama ?? 'hadir',
+            ]
+        );
+
         AbsensiMediaPulang::create([
             'absensi_id'                => $absensi->id,
             'tipe_pulang'               => 'barcode',
@@ -822,6 +864,279 @@ class AbsensiController extends Controller
             'data'               => $absensi->load(['media', 'mediaPulang']),
         ]);
     }
+    // public function scanBarcodeMasuk(Request $request)
+    // {
+    //     $request->validate([
+    //         'barcode_value' => 'required|string',
+    //         'lat'           => 'required|numeric',
+    //         'lng'           => 'required|numeric',
+    //     ]);
+
+    //     // Cari barcode
+    //     $barcode = \App\Models\SiswaBarcode::where('barcode_value', $request->barcode_value)->first();
+
+    //     if (!$barcode) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Barcode tidak valid'
+    //         ], 404);
+    //     }
+
+    //     $siswa = $barcode->siswa;
+    //     $user = $siswa->user;
+
+    //     $today = now()->toDateString();
+    //     $now = now();
+
+    //     $izin = Izin::where('user_id', $user->id)
+    //     ->whereDate('tanggal_izin', $today)
+    //     ->where('status', 'disetujui')
+    //     ->first();
+
+    //     if ($izin) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda sedang izin hari ini'
+    //         ], 403);
+    //     }
+
+    //     if (Libur::isLibur($today)) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Hari ini libur'
+    //         ], 403);
+    //     }
+
+    //     $mapHari = [
+    //         'monday'    => 'senin',
+    //         'tuesday'   => 'selasa',
+    //         'wednesday' => 'rabu',
+    //         'thursday'  => 'kamis',
+    //         'friday'    => 'jumat',
+    //         'saturday'  => 'sabtu',
+    //         'sunday'    => 'minggu',
+    //     ];
+
+    //     $hari = $mapHari[strtolower(now()->format('l'))] ?? null;
+    //     $waktu = $hari ? Waktu::byHari($hari) : null;
+    //     $nowTime = now()->format('H:i:s');
+
+    //     // Cek area sekolah
+    //     if (!$this->isInsideArea($request->lat, $request->lng)) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda berada di luar area sekolah ❌'
+    //         ], 403);
+    //     }
+
+    //     // Cek sudah absen
+    //     $absensi = Absensi::where('user_id', $user->id)
+    //         ->where('tanggal', $today)
+    //         ->first();
+
+    //     if ($absensi && $absensi->jam_masuk) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda sudah absen masuk hari ini'
+    //         ], 400);
+    //     }
+
+    //     // Validasi waktu masuk dari database
+    //     if (!$waktu || $nowTime < $waktu->jam_masuk_mulai) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Absen belum dibuka'
+    //         ], 400);
+    //     }
+
+    //     // ❌ SUDAH LEWAT JAM PULANG → AUTO ALPA + BLOK MASUK
+    //     if ($nowTime >= $waktu->jam_pulang_mulai) {
+
+    //         $existing = Absensi::where('user_id', $user->id)
+    //             ->where('tanggal', $today)
+    //             ->first();
+
+    //         if (!$existing) {
+    //             Absensi::create([
+    //                 'user_id'  => $user->id,
+    //                 'siswa_id' => $siswa->id,
+    //                 'waktu_id' => $waktu?->id,
+    //                 'tanggal'  => $today,
+    //                 'status'   => 'alpa',
+    //             ]);
+    //         }
+
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Sudah melewati batas absensi masuk (anda alpa)'
+    //         ], 403);
+    //     }
+
+    //     $status = $waktu->getStatus($nowTime);
+
+    //     $absensi = Absensi::updateOrCreate(
+    //         ['user_id' => $user->id, 'tanggal' => $today],
+    //         [
+    //             'waktu_id'   => $waktu->id,
+    //             'siswa_id'   => $siswa->id,
+    //             'jam_masuk'  => $now->format('H:i:s'),
+    //             'status'     => $status,
+    //             'lat_masuk'  => $request->lat,
+    //             'lng_masuk'  => $request->lng,
+    //             'keterangan' => 'Absen via Barcode',
+    //         ]
+    //     );
+
+    //     // Simpan media tipe barcode
+    //     AbsensiMedia::create([
+    //         'absensi_id'         => $absensi->id,
+    //         'tipe'               => 'barcode',
+    //         'media_url'          => $barcode->qr_image_url,
+    //         'public_id'          => $barcode->qr_public_id,
+    //         'file_size'          => null,
+    //         'file_size_readable' => null,
+    //         'mime_type'          => 'image/png',
+    //         'metadata'           => [
+    //             'barcode_value' => $barcode->barcode_value,
+    //             'scan_method'   => 'barcode',
+    //         ]
+    //     ]);
+
+    //     broadcast(new AbsensiEvent($absensi->fresh()->load('media'), 'masuk'))->toOthers();
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'message' => $status === 'terlambat' ? 'Absen berhasil (Terlambat)' : 'Absen berhasil ✅',
+    //         'data'    => $absensi->load('media'),
+    //     ]);
+    // }
+
+    /**
+     * ABSEN PULANG VIA SCAN BARCODE
+     */
+    // public function scanBarcodePulang(Request $request)
+    // {
+    //     $request->validate([
+    //         'barcode_value' => 'required|string',
+    //         'lat'           => 'required|numeric',
+    //         'lng'           => 'required|numeric',
+    //     ]);
+
+    //     $barcode = \App\Models\SiswaBarcode::where('barcode_value', $request->barcode_value)->first();
+
+    //     if (!$barcode) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Barcode tidak valid'
+    //         ], 404);
+    //     }
+
+    //     $siswa = $barcode->siswa;
+    //     $user = $siswa->user;
+
+    //     $today = now()->toDateString();
+    //     $now = now();
+
+    //     $izin = Izin::where('user_id', $user->id)
+    //     ->whereDate('tanggal_izin', $today)
+    //     ->where('status', 'disetujui')
+    //     ->first();
+
+    //     if ($izin) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda sedang izin hari ini'
+    //         ], 403);
+    //     }
+
+    //     if (Libur::isLibur($today)) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Hari ini libur'
+    //         ], 403);
+    //     }
+
+    //     $mapHari = [
+    //         'monday'    => 'senin',
+    //         'tuesday'   => 'selasa',
+    //         'wednesday' => 'rabu',
+    //         'thursday'  => 'kamis',
+    //         'friday'    => 'jumat',
+    //         'saturday'  => 'sabtu',
+    //         'sunday'    => 'minggu',
+    //     ];
+
+    //     $hari = $mapHari[strtolower(now()->format('l'))] ?? null;
+    //     $waktu = $hari ? Waktu::byHari($hari) : null;
+    //     $nowTime = now()->format('H:i:s');
+
+    //     // Cek area sekolah untuk pulang juga
+    //     if (!$this->isInsideArea($request->lat, $request->lng)) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda berada di luar area sekolah ❌'
+    //         ], 403);
+    //     }
+
+    //     $absensi = Absensi::where('user_id', $user->id)
+    //         ->where('tanggal', $today)
+    //         ->first();
+
+    //     if (!$absensi || !$absensi->jam_masuk) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda belum melakukan absen masuk hari ini'
+    //         ], 400);
+    //     }
+
+    //     if ($absensi->jam_pulang) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Anda sudah absen pulang hari ini'
+    //         ], 400);
+    //     }
+
+    //     // Validasi waktu pulang dari database
+    //     if (!$waktu || !$waktu->isJamPulang($nowTime)) {
+
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Absen pulang hanya dapat dilakukan antara '
+    //                 . $waktu->jam_pulang_mulai
+    //                 . ' sampai '
+    //                 . $waktu->batas_terlambat_pulang
+    //         ], 400);
+    //     }
+
+    //     $absensi->update([
+    //         'jam_pulang' => $now->format('H:i:s'),
+    //         'lat_pulang' => $request->lat,
+    //         'lng_pulang' => $request->lng,
+    //     ]);
+
+    //     // Simpan ke absensi_media_pulang
+    //     AbsensiMediaPulang::create([
+    //         'absensi_id'                => $absensi->id,
+    //         'tipe_pulang'               => 'barcode',
+    //         'media_url_pulang'          => $barcode->qr_image_url,
+    //         'public_id_pulang'          => $barcode->qr_public_id,
+    //         'file_size_pulang'          => null,
+    //         'file_size_readable_pulang' => null,
+    //         'mime_type_pulang'          => 'image/png',
+    //         'metadata_pulang'           => [
+    //             'barcode_value' => $barcode->barcode_value,
+    //             'scan_method'   => 'barcode',
+    //         ],
+    //     ]);
+
+    //     broadcast(new AbsensiEvent($absensi->fresh()->load(['media', 'mediaPulang']), 'pulang'))->toOthers();
+
+    //     return response()->json([
+    //         'success'            => true,
+    //         'message'            => 'Absen pulang berhasil ✅',
+    //         'data'               => $absensi->load(['media', 'mediaPulang']),
+    //     ]);
+    // }
 
     public function riwayat(Request $request)
     {

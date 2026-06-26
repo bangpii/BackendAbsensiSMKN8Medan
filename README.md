@@ -55,3 +55,10 @@ private $lat_max = 3.527663;
 
 private $lng_min = 98.610689;
 private $lng_max = 98.612089; -->
+
+<!-- VPS NUSAHOST
+username : root
+password : )644lCs+^4OWhPb- -->
+
+Reset ssh = ssh-keygen -f "/home/baihaqie/.ssh/known_hosts" -R "103.190.28.56"
+

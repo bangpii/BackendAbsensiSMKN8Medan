@@ -20,6 +20,8 @@ class LiburEvent implements ShouldBroadcast
         $this->libur = [
             'id' => $libur->id,
             'tanggal' => $libur->tanggal,
+            'tanggal_mulai' => $libur->tanggal_mulai,
+            'tanggal_selesai' => $libur->tanggal_selesai,
             'nama' => $libur->nama,
             'keterangan' => $libur->keterangan,
             'tipe' => $libur->tipe,

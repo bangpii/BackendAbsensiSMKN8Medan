@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'google_maps' => [
+        'key' => env('GOOGLE_MAPS_WEB_API_KEY'),
+    ],
+
 ];

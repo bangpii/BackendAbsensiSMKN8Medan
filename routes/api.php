@@ -12,6 +12,7 @@ use App\Http\Controllers\Siswa\IzinController;
 use App\Http\Controllers\Admin\CmsEventController;
 use App\Http\Controllers\Admin\CmsPengumumanController;
 use App\Http\Controllers\Siswa\CmsHomeController;
+use App\Http\Controllers\Siswa\LokasiController as SiswaLokasiController;
 
 use App\Http\Controllers\Admin\UserSiswaController;
 use App\Http\Controllers\Admin\LiburController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\Admin\WaktuController;
 use App\Http\Controllers\Admin\LokasiController;
 use App\Http\Controllers\Admin\AbsensiAdminController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\LoginBackgroundController;
 
 /*
 |--------------------------------------------------------------------------
@@ -41,6 +43,11 @@ Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
 // 🔥 AUTH (PROTECTED - SANCTUM)
 Route::middleware('auth:sanctum')->group(function () {
 
+    Route::post(
+        '/admin/upload-login-background',
+        [LoginBackgroundController::class, 'upload']
+    );
+
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/ping', [AuthController::class, 'ping']);
@@ -51,6 +58,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/absensi/masuk', [AbsensiController::class, 'masuk']);
     Route::post('/absensi/pulang', [AbsensiController::class, 'pulang']);
     Route::get('/absensi/hari-ini', [AbsensiController::class, 'hariIni']);
+    Route::get('/lokasi/aktif', [SiswaLokasiController::class, 'aktif']);
 
     Route::post('/absensi/scan-barcode-masuk', [AbsensiController::class, 'scanBarcodeMasuk']);
     Route::post('/absensi/scan-barcode-pulang', [AbsensiController::class, 'scanBarcodePulang']);
@@ -115,6 +123,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::get('/lokasi', [LokasiController::class, 'index']);
             Route::get('/lokasi/detail', [LokasiController::class, 'show']);
+            Route::post('/lokasi/search', [LokasiController::class, 'search']);
             Route::put('/lokasi', [LokasiController::class, 'update']);
 
             /*

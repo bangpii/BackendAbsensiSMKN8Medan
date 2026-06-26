@@ -13,6 +13,7 @@ class Lokasi extends Model
 
     protected $fillable = [
         'nama_lokasi',
+        'maps_url',
         'lat_min',
         'lat_max',
         'lng_min',

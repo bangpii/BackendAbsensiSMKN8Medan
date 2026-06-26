@@ -13,6 +13,8 @@ class Libur extends Model
 
     protected $fillable = [
         'tanggal',
+        'tanggal_mulai',
+        'tanggal_selesai',
         'nama',
         'keterangan',
         'tipe',
@@ -21,6 +23,8 @@ class Libur extends Model
 
     protected $casts = [
         'tanggal'   => 'date',
+        'tanggal_mulai' => 'date',
+        'tanggal_selesai' => 'date',
         'is_active' => 'boolean',
     ];
 
@@ -35,30 +39,48 @@ class Libur extends Model
 {
     $date = \Carbon\Carbon::parse($tanggal);
 
+    // sabtu & minggu
     if ($date->isWeekend()) {
         return true;
     }
 
-    return self::whereDate('tanggal', $tanggal)
-        ->where('is_active', true)
+    return self::where('is_active', true)
+        ->where(function ($query) use ($tanggal) {
+
+            // data lama
+            $query->whereDate('tanggal', $tanggal)
+
+            // data baru rentang tanggal
+            ->orWhere(function ($q) use ($tanggal) {
+
+                $q->whereNotNull('tanggal_mulai')
+                  ->whereNotNull('tanggal_selesai')
+                  ->where('tanggal_mulai', '<=', $tanggal)
+                  ->where('tanggal_selesai', '>=', $tanggal);
+            });
+
+        })
         ->exists();
 }
-    // public static function isLibur($tanggal): bool
-    // {
-    //     return self::whereDate('tanggal', $tanggal)
-    //         ->where('is_active', true)
-    //         ->exists();
-    // }
 
-    /**
-     * Ambil data libur di tanggal tertentu
-     */
-    public static function getLibur($tanggal)
-    {
-        return self::whereDate('tanggal', $tanggal)
-            ->where('is_active', true)
-            ->first();
-    }
+public static function getLibur($tanggal)
+{
+    return self::where('is_active', true)
+        ->where(function ($query) use ($tanggal) {
+
+            $query->whereDate('tanggal', $tanggal)
+
+            ->orWhere(function ($q) use ($tanggal) {
+
+                $q->whereNotNull('tanggal_mulai')
+                  ->whereNotNull('tanggal_selesai')
+                  ->where('tanggal_mulai', '<=', $tanggal)
+                  ->where('tanggal_selesai', '>=', $tanggal);
+            });
+
+        })
+        ->first();
+}
 
     /**
      * Scope: hanya yang aktif
